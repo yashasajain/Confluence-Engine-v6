@@ -1,4 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import { db, isFirebaseConfigured } from './firebase';
+import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 
 const FONT_LINK = `@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap');`;
 
@@ -413,6 +415,141 @@ function ModalActions({ onClose, onSave, saveLabel = 'Save' }) {
   );
 }
 
+// ── CONFIRM MODAL ─────────────────────────────────────────────────────────────
+function ConfirmModal({
+  title,
+  message,
+  onConfirm,
+  onClose,
+  confirmText = 'Delete',
+  confirmBg = '#FF3B5C22',
+  confirmBorder = '#FF3B5C44',
+  confirmColor = '#FF3B5C',
+}) {
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0,0,0,.75)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 500,
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        style={{
+          background: '#111318',
+          border: '1px solid #1F2937',
+          borderRadius: 12,
+          padding: 24,
+          minWidth: 320,
+          maxWidth: 400,
+          width: '90%',
+          fontFamily: "'Inter',sans-serif",
+        }}
+      >
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#F9FAFB', marginBottom: 12 }}>
+          {title}
+        </div>
+        <div style={{ color: '#9CA3AF', fontSize: 12, marginBottom: 20, lineHeight: 1.5 }}>
+          {message}
+        </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button
+            onClick={onClose}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 6,
+              border: '1px solid #1F2937',
+              background: 'transparent',
+              color: '#6B7280',
+              cursor: 'pointer',
+              fontSize: 11,
+              fontFamily: "'JetBrains Mono',monospace",
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 6,
+              border: `1px solid ${confirmBorder}`,
+              background: confirmBg,
+              color: confirmColor,
+              cursor: 'pointer',
+              fontSize: 11,
+              fontFamily: "'JetBrains Mono',monospace",
+              fontWeight: 700,
+            }}
+          >
+            {confirmText}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── ACCOUNT CREATE FORM ───────────────────────────────────────────────────────
+function AccountCreateForm({ onCreate }) {
+  const [val, setVal] = useState('');
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (val.trim()) {
+          onCreate(val.trim());
+          setVal('');
+        }
+      }}
+      style={{ display: 'flex', gap: 6 }}
+    >
+      <input
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        placeholder="Profile name..."
+        maxLength={15}
+        style={{
+          flex: 1,
+          background: '#0D0F14',
+          border: '1px solid #1F2937',
+          borderRadius: 6,
+          color: '#F9FAFB',
+          fontSize: 10,
+          padding: '4px 8px',
+          fontFamily: "'JetBrains Mono',monospace",
+          outline: 'none',
+        }}
+      />
+      <button
+        type="submit"
+        disabled={!val.trim()}
+        style={{
+          padding: '4px 10px',
+          borderRadius: 6,
+          background: val.trim() ? '#00D4FF22' : 'transparent',
+          border: `1px solid ${val.trim() ? '#00D4FF44' : '#1F2937'}`,
+          color: val.trim() ? '#00D4FF' : '#4B5563',
+          cursor: val.trim() ? 'pointer' : 'default',
+          fontSize: 10,
+          fontFamily: "'JetBrains Mono',monospace",
+          fontWeight: 700,
+        }}
+      >
+        + Add
+      </button>
+    </form>
+  );
+}
+
 // ── WEIGHT POPOVER ────────────────────────────────────────────────────────────
 function WeightPopover({
   rid,
@@ -766,6 +903,7 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
   const [hoveredCell, setHoveredCell] = useState(null);
   const [wPopover, setWPopover] = useState(null);
   const [modal, setModal] = useState(null);
+  const [confirmModal, setConfirmModal] = useState(null);
 
   const { timeframes, rows, cells, weightOverrides } = inst;
   const scores = useMemo(
@@ -986,21 +1124,6 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
             >
               + Row
             </button>
-            <button
-              style={{
-                padding: '5px 10px',
-                borderRadius: 6,
-                border: '1px solid #1F2937',
-                background: 'transparent',
-                color: '#6B7280',
-                cursor: 'pointer',
-                fontSize: 10,
-                fontFamily: "'JetBrains Mono',monospace",
-              }}
-              onClick={resetAll}
-            >
-              Reset
-            </button>
           </div>
         </div>
         <span
@@ -1131,7 +1254,13 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
                           </button>
                           <button
                             style={iconBtn}
-                            onClick={() => deleteTf(tf.id)}
+                            onClick={() => {
+                              setConfirmModal({
+                                title: 'Delete Timeframe',
+                                message: `Are you sure you want to delete the ${tf.label} timeframe column? All scores and cells in this column will be lost.`,
+                                onConfirm: () => deleteTf(tf.id),
+                              });
+                            }}
                             title="Delete"
                           >
                             ✕
@@ -1207,7 +1336,13 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
                         </button>
                         <button
                           style={iconBtn}
-                          onClick={() => deleteRow(row.id)}
+                          onClick={() => {
+                            setConfirmModal({
+                              title: 'Delete Check Item',
+                              message: `Are you sure you want to delete the row "${row.label}"? All cell configurations in this row will be lost.`,
+                              onConfirm: () => deleteRow(row.id),
+                            });
+                          }}
                         >
                           ✕
                         </button>
@@ -1793,7 +1928,54 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
             N/A cells excluded from scoring
           </div>
         </div>
+
+        {/* Reset Button */}
+        <button
+          onClick={() => {
+            setConfirmModal({
+              title: 'Reset Instrument Data',
+              message: `Are you sure you want to reset all cell values and weight overrides for ${inst.name}? This will clear all data for this instrument.`,
+              confirmText: 'Reset',
+              confirmBg: '#FF3B5C22',
+              confirmBorder: '#FF3B5C44',
+              confirmColor: '#FF3B5C',
+              onConfirm: resetAll,
+            });
+          }}
+          style={{
+            width: '100%',
+            padding: '10px',
+            borderRadius: 8,
+            border: '1px solid #FF3B5C33',
+            background: '#FF3B5C11',
+            color: '#FF3B5C',
+            cursor: 'pointer',
+            fontSize: 11,
+            fontWeight: 700,
+            fontFamily: "'JetBrains Mono',monospace",
+            letterSpacing: 0.5,
+            transition: 'background .2s',
+            marginTop: 'auto',
+          }}
+          onMouseEnter={(e) => e.currentTarget.style.background = '#FF3B5C22'}
+          onMouseLeave={(e) => e.currentTarget.style.background = '#FF3B5C11'}
+        >
+          RESET INSTRUMENT
+        </button>
       </div>
+
+      {confirmModal && (
+        <ConfirmModal
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          confirmBg={confirmModal.confirmBg}
+          confirmBorder={confirmModal.confirmBorder}
+          confirmColor={confirmModal.confirmColor}
+          onConfirm={confirmModal.onConfirm}
+          onClose={() => setConfirmModal(null)}
+        />
+      )}
 
       {/* ── MODALS ── */}
       {modal?.type === 'addTf' && (
@@ -1838,36 +2020,137 @@ function Heatmap({ inst, onUpdate, allInstruments, activeId }) {
 
 // ── ROOT APP ──────────────────────────────────────────────────────────────────
 export default function App() {
-  const [instruments, setInstruments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error('Failed to restore state', e);
-    }
-    return DEFAULT_INSTRUMENTS;
-  });
-
+  const [instruments, setInstruments] = useState(DEFAULT_INSTRUMENTS);
   const [lastSaved, setLastSaved] = useState(() => {
     return localStorage.getItem(TIME_KEY) || null;
   });
 
-  const [activeId, setActiveId] = useState(
-    instruments[0]?.id || DEFAULT_INSTRUMENTS[0].id
-  );
+  const [activeId, setActiveId] = useState(DEFAULT_INSTRUMENTS[0].id);
   const [instModal, setInstModal] = useState(null); // null | {type:"add"|"edit", payload?}
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [showAccountDropdown, setShowAccountDropdown] = useState(false);
 
-  // Save to localStorage whenever instruments change
+  // ── FIREBASE STATE SYNCING ──────────────────────────────────────────────────
+  const [accounts, setAccounts] = useState([]);
+  const [activeAccountId, setActiveAccountId] = useState(() => {
+    return localStorage.getItem('tradeos_confluence_active_account_id') || 'acc_default';
+  });
+  const [isLoading, setIsLoading] = useState(isFirebaseConfigured);
+
+  // Initial load
   useEffect(() => {
+    if (!isFirebaseConfigured) {
+      // Fallback: LocalStorage Mode
+      const saved = localStorage.getItem(STORAGE_KEY);
+      const loadedInst = saved ? JSON.parse(saved) : DEFAULT_INSTRUMENTS;
+      setInstruments(loadedInst);
+      if (loadedInst && loadedInst[0]) {
+        setActiveId(loadedInst[0].id);
+      }
+      setAccounts([{ id: 'local', name: 'Local Account', instruments: loadedInst }]);
+      setActiveAccountId('local');
+      return;
+    }
+
+    const fetchAccounts = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, 'accounts'));
+        const list = [];
+        querySnapshot.forEach((doc) => {
+          list.push(doc.data());
+        });
+
+        if (list.length === 0) {
+          // Create default account in DB
+          const defaultAcc = {
+            id: 'acc_default',
+            name: 'Trader 1',
+            instruments: DEFAULT_INSTRUMENTS,
+            lastSaved: new Date().toLocaleTimeString(),
+          };
+          await setDoc(doc(db, 'accounts', 'acc_default'), defaultAcc);
+          list.push(defaultAcc);
+        }
+
+        setAccounts(list);
+
+        // Determine active account
+        let targetId = activeAccountId;
+        if (!list.some((a) => a.id === targetId)) {
+          targetId = list[0].id;
+        }
+        setActiveAccountId(targetId);
+        localStorage.setItem('tradeos_confluence_active_account_id', targetId);
+
+        const activeAcc = list.find((a) => a.id === targetId);
+        if (activeAcc) {
+          setInstruments(activeAcc.instruments);
+          if (activeAcc.instruments && activeAcc.instruments[0]) {
+            setActiveId(activeAcc.instruments[0].id);
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching profiles from Firebase:', err);
+        // fallback to localStorage
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const loadedInst = saved ? JSON.parse(saved) : DEFAULT_INSTRUMENTS;
+        setInstruments(loadedInst);
+        if (loadedInst && loadedInst[0]) {
+          setActiveId(loadedInst[0].id);
+        }
+        setAccounts([{ id: 'local', name: 'Offline Account', instruments: loadedInst }]);
+        setActiveAccountId('local');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchAccounts();
+  }, []);
+
+  // Debounced auto-save to Firebase (and instant save to localStorage as backup)
+  useEffect(() => {
+    // 1. Instant save to localStorage
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(instruments));
       const now = new Date().toLocaleTimeString();
       localStorage.setItem(TIME_KEY, now);
       setLastSaved(now);
     } catch (e) {
-      console.error('Failed to save state', e);
+      console.error('Failed to save to localStorage', e);
     }
-  }, [instruments]);
+
+    // 2. Debounced save to Firebase Firestore
+    if (!isFirebaseConfigured || isLoading || activeAccountId === 'local') return;
+
+    const timer = setTimeout(async () => {
+      try {
+        const activeAcc = accounts.find((a) => a.id === activeAccountId);
+        if (!activeAcc) return;
+
+        const now = new Date().toLocaleTimeString();
+        await setDoc(doc(db, 'accounts', activeAccountId), {
+          id: activeAccountId,
+          name: activeAcc.name,
+          instruments,
+          lastSaved: now,
+        }, { merge: true });
+
+        // Update the account's instruments in the local accounts array
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a.id === activeAccountId
+              ? { ...a, instruments, lastSaved: now }
+              : a
+          )
+        );
+      } catch (err) {
+        console.error('Failed to auto-save to Firebase:', err);
+      }
+    }, 1000); // 1-second debounce
+
+    return () => clearTimeout(timer);
+  }, [instruments, activeAccountId, isLoading]);
 
   const activeInst =
     instruments.find((i) => i.id === activeId) || instruments[0];
@@ -1897,7 +2180,104 @@ export default function App() {
     if (activeId === id) setActiveId(remaining[0].id);
   };
 
+  const switchAccount = (id) => {
+    if (id === activeAccountId) return;
+    const target = accounts.find((a) => a.id === id);
+    if (!target) return;
+
+    setActiveAccountId(id);
+    localStorage.setItem('tradeos_confluence_active_account_id', id);
+    setInstruments(target.instruments);
+    if (target.instruments && target.instruments[0]) {
+      setActiveId(target.instruments[0].id);
+    }
+  };
+
+  const createNewAccount = async (name) => {
+    if (!name.trim()) return;
+    const cleanName = name.trim();
+    const newId = 'acc_' + Date.now() + Math.random().toString(36).slice(2, 6);
+    
+    // Deep copy default instruments
+    const newInstruments = JSON.parse(JSON.stringify(DEFAULT_INSTRUMENTS));
+    
+    const newAcc = {
+      id: newId,
+      name: cleanName,
+      instruments: newInstruments,
+      lastSaved: new Date().toLocaleTimeString(),
+    };
+
+    if (isFirebaseConfigured && activeAccountId !== 'local') {
+      try {
+        setIsLoading(true);
+        await setDoc(doc(db, 'accounts', newId), newAcc);
+        setAccounts((prev) => [...prev, newAcc]);
+        setActiveAccountId(newId);
+        localStorage.setItem('tradeos_confluence_active_account_id', newId);
+        setInstruments(newInstruments);
+        if (newInstruments[0]) {
+          setActiveId(newInstruments[0].id);
+        }
+      } catch (err) {
+        console.error('Failed to create account in Firebase:', err);
+        alert('Failed to create account in database.');
+      } finally {
+        setIsLoading(false);
+      }
+    } else {
+      // Local fallback
+      setAccounts((prev) => [...prev, newAcc]);
+      setActiveAccountId(newId);
+      localStorage.setItem('tradeos_confluence_active_account_id', newId);
+      setInstruments(newInstruments);
+      if (newInstruments[0]) {
+        setActiveId(newInstruments[0].id);
+      }
+    }
+  };
+
+  const activeAccount = accounts.find((a) => a.id === activeAccountId);
+  const activeAccountName = activeAccount ? activeAccount.name : '';
   const usedColors = instruments.map((i) => i.color);
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          background: '#0D0F14',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 16,
+          fontFamily: "'Inter',sans-serif",
+          color: '#F9FAFB',
+        }}
+      >
+        <div
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 8,
+            background: '#00D4FF12',
+            border: '1px solid #00D4FF33',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 20,
+            animation: 'pulse 1.5s infinite',
+          }}
+        >
+          ⟁
+        </div>
+        <div style={{ fontSize: 11, fontFamily: "'JetBrains Mono',monospace", letterSpacing: 2, color: '#00D4FF' }}>
+          LOADING CONFLUENCE ENGINE...
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1977,6 +2357,15 @@ export default function App() {
               {lastSaved && (
                 <span style={{ color: '#6B7280' }}>
                   · LAST SAVED: {lastSaved}
+                </span>
+              )}
+              {!isFirebaseConfigured ? (
+                <span style={{ color: '#FFB800', fontWeight: 600 }}>
+                  {' '}· LOCAL MODE (OFFLINE)
+                </span>
+              ) : (
+                <span style={{ color: '#00FF88', fontWeight: 600 }}>
+                  {' '}· CLOUD SYNCED ({activeAccountName})
                 </span>
               )}
             </div>
@@ -2093,7 +2482,11 @@ export default function App() {
                       <span
                         onClick={(e) => {
                           e.stopPropagation();
-                          deleteInstrument(inst.id);
+                          setConfirmModal({
+                            title: 'Delete Instrument',
+                            message: `Are you sure you want to delete ${inst.name}? All configuration and data for this instrument will be permanently removed.`,
+                            onConfirm: () => deleteInstrument(inst.id),
+                          });
                         }}
                         style={{
                           fontSize: 10,
@@ -2129,6 +2522,168 @@ export default function App() {
               + instrument
             </button>
           </div>
+
+          {/* ── ACCOUNT SWITCHER ── */}
+          <div style={{ position: 'relative', marginLeft: 16 }}>
+            {/* Circle Avatar Button */}
+            <button
+              onClick={() => setShowAccountDropdown(!showAccountDropdown)}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: '#00D4FF12',
+                border: '1px solid #00D4FF33',
+                color: '#00D4FF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 700,
+                fontSize: 13,
+                fontFamily: "'JetBrains Mono',monospace",
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                boxShadow: showAccountDropdown ? '0 0 8px rgba(0,212,255,0.4)' : 'none',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = '#00D4FF22';
+                e.currentTarget.style.borderColor = '#00D4FF66';
+              }}
+              onMouseLeave={(e) => {
+                if (!showAccountDropdown) {
+                  e.currentTarget.style.background = '#00D4FF12';
+                  e.currentTarget.style.borderColor = '#00D4FF33';
+                }
+              }}
+            >
+              {activeAccountName ? activeAccountName[0].toUpperCase() : 'U'}
+            </button>
+
+            {/* Dropdown Menu */}
+            {showAccountDropdown && (
+              <>
+                <div 
+                  onClick={() => setShowAccountDropdown(false)}
+                  style={{ position: 'fixed', inset: 0, zIndex: 10 }}
+                />
+                
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 40,
+                    right: 0,
+                    width: 240,
+                    background: '#111318',
+                    border: '1px solid #1F2937',
+                    borderRadius: 10,
+                    padding: 12,
+                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.5)',
+                    zIndex: 11,
+                    fontFamily: "'Inter',sans-serif",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 9,
+                      color: '#4B5563',
+                      letterSpacing: 1.5,
+                      fontWeight: 600,
+                      marginBottom: 8,
+                      fontFamily: "'JetBrains Mono',monospace",
+                    }}
+                  >
+                    PROFILES
+                  </div>
+                  
+                  {/* Account List */}
+                  <div style={{ maxHeight: 150, overflowY: 'auto', marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {accounts.map((acc) => {
+                      const isActive = acc.id === activeAccountId;
+                      return (
+                        <div
+                          key={acc.id}
+                          onClick={() => {
+                            switchAccount(acc.id);
+                            setShowAccountDropdown(false);
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 10px',
+                            borderRadius: 6,
+                            cursor: 'pointer',
+                            background: isActive ? '#00D4FF11' : 'transparent',
+                            border: `1px solid ${isActive ? '#00D4FF22' : 'transparent'}`,
+                            transition: 'background .15s',
+                          }}
+                          onMouseEnter={(e) => {
+                            if (!isActive) e.currentTarget.style.background = '#1A1D24';
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!isActive) e.currentTarget.style.background = 'transparent';
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 20,
+                              height: 20,
+                              borderRadius: '50%',
+                              background: isActive ? '#00D4FF22' : '#37415122',
+                              border: `1px solid ${isActive ? '#00D4FF88' : '#374151'}`,
+                              color: isActive ? '#00D4FF' : '#9CA3AF',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              fontFamily: "'JetBrains Mono',monospace",
+                            }}
+                          >
+                            {acc.name ? acc.name[0].toUpperCase() : 'U'}
+                          </div>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              color: isActive ? '#F9FAFB' : '#D1D5DB',
+                              fontWeight: isActive ? 600 : 400,
+                              textOverflow: 'ellipsis',
+                              overflow: 'hidden',
+                              whiteSpace: 'nowrap',
+                              flex: 1,
+                            }}
+                          >
+                            {acc.name}
+                          </span>
+                          {isActive && (
+                            <span style={{ color: '#00D4FF', fontSize: 10 }}>●</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ borderTop: '1px solid #1F2937', paddingTop: 10 }}>
+                    <div
+                      style={{
+                        fontSize: 9,
+                        color: '#4B5563',
+                        letterSpacing: 1,
+                        marginBottom: 6,
+                        fontFamily: "'JetBrains Mono',monospace",
+                      }}
+                    >
+                      CREATE NEW PROFILE
+                    </div>
+                    <AccountCreateForm onCreate={(name) => {
+                      createNewAccount(name);
+                      setShowAccountDropdown(false);
+                    }} />
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2161,6 +2716,19 @@ export default function App() {
           onSave={(n, c) => editInstrument(instModal.payload.id, n, c)}
           initial={instModal.payload}
           usedColors={usedColors.filter((c) => c !== instModal.payload.color)}
+        />
+      )}
+
+      {confirmModal && (
+        <ConfirmModal
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          confirmBg={confirmModal.confirmBg}
+          confirmBorder={confirmModal.confirmBorder}
+          confirmColor={confirmModal.confirmColor}
+          onConfirm={confirmModal.onConfirm}
+          onClose={() => setConfirmModal(null)}
         />
       )}
     </div>
